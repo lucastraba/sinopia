@@ -1,7 +1,8 @@
 import { posix } from 'node:path';
 import { listFiles } from '../adapters/files.js';
 import { checkOptions, describeScope, makeRule, templatesOf } from './context.js';
-import { objectEntries, pythonModuleFile } from './parse.js';
+import { globToRegExp } from './glob.js';
+import { objectEntries, pythonModuleFile, templateToGlob } from './parse.js';
 import { matchAll } from './template.js';
 /** Python imports between the repo's own modules, as imports. The generic js adapter lists Python files without links. */
 export const pythonImports = (options = {}) => {
@@ -244,7 +245,8 @@ export const external = (options) => {
 /**
  * Data files the code imports (YAML, JSON, CSV…) put on the map, with an
  * import from each file that loads one, by an import or by
- * `new URL('./items.yaml', import.meta.url)`. The generic scan maps only code,
+ * `new URL('./items.yaml', import.meta.url)` (with a variable in the path,
+ * every file it can name). The generic scan maps only code,
  * so without this a game's content or an app's fixtures don't exist on the map.
  */
 export const dataFiles = (options) => {
@@ -272,15 +274,24 @@ export const dataFiles = (options) => {
         const specifiers = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;
         // A file named beside the code instead of imported: `new URL('../content/items.yaml', import.meta.url)`.
         // Vite bundles the file for it, and Node scripts read it from disk that way.
-        const urls = /\bnew\s+URL\s*\(\s*['"`](\.[^'"`\n$]+)['"`]\s*,\s*import\.meta\.url\b/g;
+        // With a variable in it (`new URL(\`../content/${name}.yaml\`, import.meta.url)`), every file the path can name.
+        const urls = /\bnew\s+URL\s*\(\s*(['"`])(\.(?:(?!\1)[^\\\n])*)\1\s*,\s*import\.meta\.url\b/g;
         for (const file of ctx.files()) {
             if (added.has(file.id) || !/\.(m|c)?[jt]sx?$|\.vue$|\.svelte$/.test(file.id))
                 continue;
             for (const m of ctx.code(file.id).matchAll(urls)) {
                 // No warning when it names no data file here: URLs point at folders and files of every kind.
-                const target = posix.normalize(posix.join(posix.dirname(file.id), m[1].replace(/[?#].*$/, '')));
-                if (added.has(target))
-                    ctx.addImport(file, target);
+                const written = m[1] === '`' ? templateToGlob(m[2]).replace(/\*{2,}/g, '*') : m[2];
+                const target = posix.normalize(posix.join(posix.dirname(file.id), written.replace(/[?#].*$/, '')));
+                if (!written.includes('*')) {
+                    if (added.has(target))
+                        ctx.addImport(file, target);
+                    continue;
+                }
+                const named = globToRegExp(target);
+                for (const id of added)
+                    if (named.test(id))
+                        ctx.addImport(file, id);
             }
             for (const m of ctx.code(file.id).matchAll(specifiers)) {
                 const spec = m[1].replace(/\?.*$/, '');

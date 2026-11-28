@@ -17,6 +17,33 @@ export const skipString = (text: string, i: number): number => {
   return j;
 };
 
+/** A template literal's text with each `${…}` turned into `*`. */
+export const templateToGlob = (body: string): string => {
+  let out = '';
+  let i = 0;
+  while (i < body.length) {
+    if (body[i] === '$' && body[i + 1] === '{') {
+      let depth = 1;
+      i += 2;
+      while (i < body.length && depth > 0) {
+        const c = body[i] as string;
+        if (c === "'" || c === '"' || c === '`') {
+          i = skipString(body, i);
+          continue;
+        }
+        if (c === '{') depth++;
+        else if (c === '}') depth--;
+        i++;
+      }
+      out += '*';
+    } else {
+      out += body[i] as string;
+      i++;
+    }
+  }
+  return out;
+};
+
 /** JS/TS text with comments blanked out. Strings are kept. */
 export const stripJsComments = (text: string): string => {
   let out = '';

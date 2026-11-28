@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { listFiles } from '../adapters/files.js';
 import { checkOptions, describeScope, makeRule } from './context.js';
 import { globToRegExp } from './glob.js';
-import { lineOf, skipString } from './parse.js';
+import { lineOf, skipString, templateToGlob } from './parse.js';
 const isQuote = (c) => c === "'" || c === '"' || c === '`';
 /** The text inside the string literal at `i`, and the index past it. Null when it never closes. */
 const stringAt = (text, i) => {
@@ -43,35 +43,6 @@ export const globCalls = (text) => {
         const patterns = written.filter((p) => !/\$\{|\\|\n/.test(p));
         if (patterns.length > 0)
             out.push({ index: m.index, patterns });
-    }
-    return out;
-};
-/** A template literal's text with each `${…}` turned into `*`. */
-const templateToGlob = (body) => {
-    let out = '';
-    let i = 0;
-    while (i < body.length) {
-        if (body[i] === '$' && body[i + 1] === '{') {
-            let depth = 1;
-            i += 2;
-            while (i < body.length && depth > 0) {
-                const c = body[i];
-                if (isQuote(c)) {
-                    i = skipString(body, i);
-                    continue;
-                }
-                if (c === '{')
-                    depth++;
-                else if (c === '}')
-                    depth--;
-                i++;
-            }
-            out += '*';
-        }
-        else {
-            out += body[i];
-            i++;
-        }
     }
     return out;
 };

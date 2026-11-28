@@ -329,11 +329,13 @@ export default ({ http }) => [http({ server: 'server', clients: '', routes: /app
         'package.json': '{}',
         'scripts/audit.mjs': "import { readFileSync } from 'node:fs';\nconst items = readFileSync(new URL('../content/items.yaml', import.meta.url), 'utf8');\nconst out = new URL('../dist/', import.meta.url);\nconst other = new URL('../fixtures/save.yaml', import.meta.url);",
         'src/shop.ts': "export const shop = fetch(new URL(`../content/shop.yaml?raw`, import.meta.url));\nexport const site = new URL('./items.yaml', 'https://example.com');",
+        'src/any.ts': "export const any = (name: string) => new URL(`../content/${name}.yaml`, import.meta.url);\nexport const art = (name: string) => new URL(`./art/${name}.png`, import.meta.url);",
       },
       `export const base = 'js';\nexport default ({ dataFiles }) => [dataFiles({ in: 'content', extensions: ['yaml'] })];`
     );
     expect(graph.files.find((f) => f.id === 'scripts/audit.mjs')?.imports).toEqual(['content/items.yaml']);
     expect(graph.files.find((f) => f.id === 'src/shop.ts')?.imports).toEqual(['content/shop.yaml']);
+    expect(graph.files.find((f) => f.id === 'src/any.ts')?.imports.sort()).toEqual(['content/items.yaml', 'content/shop.yaml']);
     expect(graph.gaps.filter((g) => g.kind === 'unresolved-data-import')).toEqual([]);
   });
 

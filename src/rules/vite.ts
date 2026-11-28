@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { listFiles } from '../adapters/files.js';
 import { checkOptions, describeScope, makeRule, type Rule } from './context.js';
 import { globToRegExp } from './glob.js';
-import { lineOf, skipString } from './parse.js';
+import { lineOf, skipString, templateToGlob } from './parse.js';
 import type { ScopeOptions } from './tools.js';
 
 const isQuote = (c: string | undefined): boolean => c === "'" || c === '"' || c === '`';
@@ -41,33 +41,6 @@ export const globCalls = (text: string): { index: number; patterns: string[] }[]
     }
     const patterns = written.filter((p) => !/\$\{|\\|\n/.test(p));
     if (patterns.length > 0) out.push({ index: m.index, patterns });
-  }
-  return out;
-};
-
-/** A template literal's text with each `${…}` turned into `*`. */
-const templateToGlob = (body: string): string => {
-  let out = '';
-  let i = 0;
-  while (i < body.length) {
-    if (body[i] === '$' && body[i + 1] === '{') {
-      let depth = 1;
-      i += 2;
-      while (i < body.length && depth > 0) {
-        const c = body[i] as string;
-        if (isQuote(c)) {
-          i = skipString(body, i);
-          continue;
-        }
-        if (c === '{') depth++;
-        else if (c === '}') depth--;
-        i++;
-      }
-      out += '*';
-    } else {
-      out += body[i] as string;
-      i++;
-    }
   }
   return out;
 };
