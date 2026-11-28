@@ -2,12 +2,12 @@ import { loadsOf, marked, markedToRegExp, shown, urlPaths } from './loads.js';
 
 // What a file loads, read from its syntax tree. Each test names a shape a search of the text got wrong.
 
-const read = (id: string, text: string) => {
-  const loads = loadsOf(id, text);
+const read = (id: string, text: string, others: Record<string, string> = {}) => {
+  const loads = loadsOf(id, text, (spec) => (spec in others ? { id: `kept/${spec.replace(/^\.\//, '')}`, text: others[spec] as string } : null));
   return {
-    specs: loads.specs.map((s) => (s.markup ? `markup ${s.spec}` : s.spec)),
-    computed: loads.computed.map((c) => `${c.call} ${shown(c.parts)}`),
-    globs: loads.globs.map((g) => g.patterns),
+    specs: loads.specs.map((s) => `${s.hidden ? 'hidden ' : ''}${s.spec}${s.from ? ` from ${s.from}` : ''}`),
+    computed: loads.computed.map((c) => `${c.call} ${shown(c.parts)}${c.from ? ` from ${c.from}` : ''}`),
+    globs: loads.globs.map((g) => ('base' in g ? [...g.patterns, `base ${g.base}`] : g.patterns)),
     urls: loads.urls.map((u) => shown(u.parts)),
     failed: loads.failed,
   };
@@ -47,6 +47,27 @@ describe('loadsOf', () => {
     ]);
   });
 
+  it('reads a string the base scan passes over: inside brackets, a cast, a choice', () => {
+    const text =
+      "import('./cast' as string); import(('./brackets')); import('./sure'!); require('./fits' satisfies string); import(<string>'./old');\n" +
+      "import((0, './last')); import('./plain');\n" +
+      "import(ok ? './yes' : './no'); require(a ? (b ? './one' : `./two`) : `./three/${n}.mjs`);";
+    expect(read('a.ts', text)).toEqual({
+      specs: ['hidden ./cast', 'hidden ./brackets', 'hidden ./sure', 'hidden ./fits', 'hidden ./old', 'hidden ./last', './plain', 'hidden ./yes', 'hidden ./no', 'hidden ./one', 'hidden ./two'],
+      computed: ['require ./three/*.mjs'],
+      globs: [],
+      urls: [],
+      failed: null,
+    });
+    // No bundler follows `a || './x'`; inside a longer path a choice is a variable like any other.
+    expect(read('a.ts', "import(a || './x'); import(a ?? './y'); import('./z/' + (ok ? 'a' : 'b') + '.ts');").computed).toEqual(['import *', 'import *', 'import ./z/*.ts']);
+    // A chain of choices longer than a call takes: the rest is one variable.
+    const chain = `import(${Array.from({ length: 80 }, (_, i) => `c${i} ? './p${i}'`).join(' : ')} : './end');`;
+    const long = read('a.ts', chain);
+    expect(long.specs.length).toBe(64);
+    expect(long.computed).toEqual(['import *']);
+  });
+
   it('reads code, not text: nothing in a string or a comment counts', () => {
     const text =
       'const a = "import(`../ui/${name}.ts`)"; const b = \'import x from "@content/items.yaml"\'; // import(\'./c\')\n' +
@@ -59,6 +80,9 @@ describe('loadsOf', () => {
       "import.meta.glob(['./icons/Icon[CT]*.vue', '!**/legacy/**'], { eager: true }); import.meta.glob<Mod>([...more[0], \"./a/*.ts\", `./b/*.ts`]);\n" +
       "import.meta\n  .glob('./c/[a-c]*.ts'); import.meta.globEager('./d/*.ts'); import.meta.glob(`./e/${x}/*.ts`);";
     expect(read('a.ts', text).globs).toEqual([['./icons/Icon[CT]*.vue', '!**/legacy/**'], ['./a/*.ts', './b/*.ts'], ['./c/[a-c]*.ts'], ['./d/*.ts']]);
+    // `base`: the folder relative patterns start from. Null when it isn't written out.
+    const based = "import.meta.glob('./*.yaml', { eager: true, base: '../content' }); import.meta.glob(['./a/*.ts'], { 'base': `/src` } as const); import.meta.glob('./b/*.ts', { base }); import.meta.glob('./c/*.ts', { base: '' });";
+    expect(read('a.ts', based).globs).toEqual([['./*.yaml', 'base ../content'], ['./a/*.ts', 'base /src'], ['./b/*.ts', 'base null'], ['./c/*.ts']]);
   });
 
   it('reads new URL(path, import.meta.url): split over lines, behind an escape, with a variable', () => {
@@ -71,21 +95,25 @@ describe('loadsOf', () => {
     expect(read('a.ts', "new URL('./x.yaml', 'https://example.com'); new URL('./y.yaml', location.href); new URL(where, import.meta.url);").urls).toEqual(['*']);
   });
 
-  it('reads the script blocks of a .vue file whole, and each import() in its template', () => {
+  it('reads the script blocks of a .vue file whole, and the code in its template', () => {
     const text =
       '<script lang="ts">\nimport a from \'./a\'\n</script>\n' +
       "<script setup lang=\"ts\">\nconst page = (name: string) => import(`./pages/${name}.vue`)\nconst items = new URL('./items.yaml', import.meta.url)\n</script>\n" +
-      "<template>\n  <!-- import('./Commented.vue') -->\n  <component :is=\"() => import('./Lazy.vue')\" />\n  <component :is=\"() => import(`./views/${name}.vue`)\" />\n</template>\n" +
+      "<template>\n  <!-- import('./Commented.vue') -->\n  <component :is=\"() => import('./Lazy.vue')\" />\n  <component :is=\"() => import(`./views/${name}.vue`)\" />\n" +
+      "  <p @click=\"open(); import('./OnClick.vue')\">{{ import('./Shown.vue') }}</p>\n  <b v-bind=\"{ load: () => import('./InObject.vue') }\" title=\"import('./text.vue')\">import('./words.vue')</b>\n</template>\n" +
       "<style lang=\"less\">\n@import (reference) './x.less';\n</style>";
     expect(read('App.vue', text)).toEqual({
-      specs: ['./a', 'markup ./Lazy.vue'],
+      specs: ['./a', 'hidden ./Lazy.vue', 'hidden ./OnClick.vue', 'hidden ./Shown.vue', 'hidden ./InObject.vue'],
       computed: ['import ./pages/*.vue', 'import ./views/*.vue'],
       globs: [],
       urls: ['./items.yaml'],
       failed: null,
     });
-    expect(read('Split.vue', '<script src="./logic.ts"></script>\n<template><p /></template>').specs).toEqual(['markup ./logic.ts']);
-    expect(read('Wait.svelte', "<script>\n  import A from './A.svelte';\n</script>\n{#await import('./Lazy.svelte') then m}<A />{/await}").specs).toEqual(['./A.svelte', 'markup ./Lazy.svelte']);
+    expect(read('Split.vue', '<script src="./logic.ts"></script>\n<template><p /></template>').specs).toEqual(['hidden ./logic.ts']);
+    expect(read('Tsx.vue', "<script lang=\"tsx\">\nexport default { render: () => <b onClick={() => import('./x')} /> }\n</script>").specs).toEqual(['./x']);
+    // A block of the project's own, kept in another file.
+    expect(read('Words.vue', '<template><p /></template>\n<i18n src="./en.yaml"></i18n>').specs).toEqual(['hidden ./en.yaml']);
+    expect(read('Wait.svelte', "<script>\n  import A from './A.svelte';\n</script>\n{#await import('./Lazy.svelte') then m}<A />{/await}").specs).toEqual(['./A.svelte', 'hidden ./Lazy.svelte']);
   });
 
   it('reads the files the tags of a Vue template name, the ones Vue compiles into imports', () => {
@@ -96,27 +124,58 @@ describe('loadsOf', () => {
       "  <video src='/media/intro.mp4' poster=\"~@/assets/still.jpg\"></video>\n" +
       '  <picture><source srcset=./wide.webp></picture>\n' +
       '  <svg><use href="./icons.svg#close" /><image xlink:href="./map.png?inline" /></svg>\n' +
-      // None of these: bound, another attribute, another tag, a URL, a comment, a style.
+      // Spelled with entities, under v-pre, and with no dot in front: Vue imports each in a build.
+      '  <img src="&#46;/dec&#x69;mal&period;png"><div v-pre><img src="./pre.png"></div><img src="assets/bare.png">\n' +
+      // None of these: bound, another attribute, another tag, a component, a tag in capitals, a URL, an id, a comment, a style.
       '  <img :src="logo" data-src="./lazy.png" alt="./alt.png" />\n' +
-      '  <a href="./page.html">x</a><audio src="./sound.mp3" /><img src="https://example.com/a.png" /><img src="//cdn.example.com/a.png" /><img src="data:image/png;base64,AAAA" />\n' +
+      '  <a href="./page.html">x</a><audio src="./sound.mp3" /><Image src="./component.png" /><IMG SRC="./capitals.png" />\n' +
+      '  <img src="https://example.com/a.png" /><img src="//cdn.example.com/a.png" /><img src="data:image/png;base64,AAAA" /><use href="#close" />\n' +
       '  <!-- <img src="./commented.png"> -->\n' +
       '</template>\n' +
       "<style>\n.a { background: url('./styled.png'); }\n</style>";
-    expect(read('Art.vue', text).specs).toEqual([
-      'markup ./logo.png',
-      'markup ./small.png',
-      'markup @/assets/large.png',
-      'markup /media/intro.mp4',
-      'markup @/assets/still.jpg',
-      'markup ./wide.webp',
-      'markup ./icons.svg',
-      'markup ./map.png',
-    ]);
+    expect(read('Art.vue', text)).toEqual({
+      specs: [
+        'hidden ./logo.png',
+        'hidden ./small.png',
+        'hidden @/assets/large.png',
+        'hidden /media/intro.mp4',
+        'hidden @/assets/still.jpg',
+        'hidden ./wide.webp',
+        'hidden ./icons.svg',
+        'hidden ./map.png',
+        'hidden ./decimal.png',
+        'hidden ./pre.png',
+        'hidden assets/bare.png',
+      ],
+      computed: [],
+      globs: [],
+      urls: [],
+      failed: null,
+    });
     // Svelte compiles no tag into an import.
     expect(read('Art.svelte', '<img src="./logo.png" alt="">').specs).toEqual([]);
-    const many = read('Many.vue', `<template>${'<img src="./a.png">'.repeat(1001)}</template>`);
-    expect(many.specs.length).toBe(1000);
-    expect(many.failed).toBe("more than 1000 image and media tags in its markup: the rest weren't read");
+  });
+
+  it('reads a template kept in another file, with its paths starting there', () => {
+    const page = "<img src=\"../art/logo.png\">\n<component :is=\"() => import('./Lazy.vue')\" />\n<component :is=\"() => import(`./views/${name}.vue`)\" />";
+    expect(read('src/Page.vue', '<script setup lang="ts">\nimport a from \'./a\'\n</script>\n<template src="./pages/page.html"></template>', { './pages/page.html': page })).toEqual({
+      specs: ['./a', 'hidden ./pages/page.html', 'hidden ../art/logo.png from kept/pages/page.html', 'hidden ./Lazy.vue from kept/pages/page.html'],
+      computed: ['import ./views/*.vue from kept/pages/page.html'],
+      globs: [],
+      urls: [],
+      failed: null,
+    });
+    expect(read('src/Page.vue', '<template src="./gone.html"></template>').failed).toBe("its template is in ./gone.html, which couldn't be read");
+  });
+
+  it("says so when a template isn't read: written in pug, or with a tag left open", () => {
+    expect(read('Pug.vue', '<template lang="pug">\nimg(src="./logo.png")\n</template>')).toEqual({ specs: [], computed: [], globs: [], urls: [], failed: "its template is written in pug, which the map doesn't read" });
+    const open = read('Open.vue', '<template><div><img src="./a.png"></template>');
+    expect(open.specs).toEqual(['hidden ./a.png']);
+    expect(open.failed).toBe("its markup doesn't parse: Element is missing end tag.");
+    // What Vue 3 no longer takes is still read.
+    const old = read('Old.vue', '<template functional><img src="./a.png"></template>');
+    expect(old).toEqual({ specs: ['hidden ./a.png'], computed: [], globs: [], urls: [], failed: null });
   });
 
   it('takes JSX where the extension allows it, and a cast in .ts', () => {
@@ -130,10 +189,13 @@ describe('loadsOf', () => {
     // Nested deeper than the parser's stack: quick, and a reason instead of a crash.
     const started = performance.now();
     expect(read('a.ts', 'import('.repeat(10000)).failed).toBe('nested too deep to parse');
-    const many = `<template>${'<a :b="() => import(`./x/${y}.ts`)" />'.repeat(5000)}</template>`;
-    const markup = read('Many.vue', many);
+    const many = '<a :b="() => import(`./x/${y}.ts`)" />'.repeat(5000);
+    const markup = read('Many.svelte', many);
     expect(markup.computed.length).toBe(200);
     expect(markup.failed).toBe("more than 200 import() calls in its markup: the rest weren't read");
+    // Vue's own compiler reads a template whole, however long or deep.
+    const vue = read('Many.vue', `<template>${many}${'<img src="./a.png">'.repeat(5000)}${'<div>'.repeat(3000)}${'</div>'.repeat(3000)}</template>`);
+    expect([vue.computed.length, vue.specs.length, vue.failed]).toEqual([5000, 5000, null]);
     expect(read('a.ts', 'const a = import(`./x/${y}.ts`);\n'.repeat(5000)).computed.length).toBe(5000);
     expect(performance.now() - started).toBeLessThan(5000);
   });

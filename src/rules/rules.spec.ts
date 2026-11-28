@@ -378,6 +378,28 @@ export default ({ http }) => [http({ server: 'server', clients: '', routes: /app
     expect(graph.gaps.filter((g) => g.level !== 'info')).toEqual([]);
   });
 
+  it('reads a template a .vue file keeps in another file, with its paths starting there', async () => {
+    const graph = await scan(
+      {
+        'content/items.yaml': 'sword: 1',
+        'package.json': '{}',
+        'src/Lazy.vue': '<template><p /></template>',
+        'src/Page.vue': '<script setup lang="ts">\nconst open = true;\n</script>\n<template src="./markup/page.html"></template>',
+        'src/markup/page.html': '<img src="../../content/items.yaml" alt="">\n<component :is="() => import(\'../Lazy.vue\')" />',
+        'src/Lost.vue': '<template src="./markup/gone.html"></template>',
+        'src/Outside.vue': '<template src="../../outside.html"></template>',
+        'src/Blank.vue': '<template src="./markup/blank.html"></template>',
+        'src/markup/blank.html': '',
+      },
+      `export const base = 'js';\nexport default ({ dataFiles, globImports }) => [dataFiles({ in: 'content', extensions: ['yaml'] }), globImports({ in: 'src' })];`
+    );
+    expect(graph.files.find((f) => f.id === 'src/Page.vue')?.imports.sort()).toEqual(['content/items.yaml', 'src/Lazy.vue']);
+    expect(graph.gaps.filter((g) => g.level !== 'info').map((g) => `${g.kind} ${g.file}: ${g.detail}`)).toEqual([
+      "unreadable-file src/Lost.vue: its code wasn't read for import(), import.meta.glob and new URL: its template is in ./markup/gone.html, which couldn't be read",
+      "unreadable-file src/Outside.vue: its code wasn't read for import(), import.meta.glob and new URL: its template is in ../../outside.html, which couldn't be read",
+    ]);
+  });
+
   it('takes a path as Node reads it: a dollar sign as it is, %20 as the space it stands for', async () => {
     const graph = await scan(
       {

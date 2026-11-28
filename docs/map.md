@@ -170,17 +170,19 @@ Both read each file's syntax tree, not its text. An import written inside a stri
 
 | Written | Counts as |
 |---|---|
-| `import.meta.glob('./icons/*.vue')`; a list; `!` on a pattern to leave it out | A `glob` link to every file on the map the pattern names. Patterns are relative, from the Vite root (`/src/…`) or through an alias (`@/…`). |
+| `import.meta.glob('./icons/*.vue')`; a list; `!` on a pattern to leave it out | A `glob` link to every file on the map the pattern names. Patterns are relative, from the Vite root (`/src/…`) or through an alias (`@/…`). One that starts with `**` matches anywhere under the Vite root, not only below the file. With `{ base: '../icons' }`, relative patterns start in that folder; a `base` that isn't a plain string is an `unmatched-glob` warning. |
 | `` import(`./pages/${name}.vue`) ``, `import('./pages/' + name + '.vue')`, the same with `require` | A `glob` link to every file `./pages/*.vue` names. The bundlers differ, and the map takes the wider reading: esbuild bundles both spellings and, for a variable right after a slash, the folders below too; Vite bundles the template spelling and stops at the folder. |
 | `import('./a' + '.ts')` | An import of `./a.ts`: the bundlers join the pieces. |
+| `import('./a' as string)`, `import(('./a'))`, `require(ok ? './a' : './b')` | An import of each file named. The base scan reads only a string that stands alone; the bundlers read through brackets and casts, and bundle both ends of a choice. A fallback (`import(name ?? './a')`) is a path that is only a variable: no bundler follows it. |
 | `new URL('./worker.ts', import.meta.url)` | An import of the file. The path is looked up beside the file, through an alias, and from the Vite root. With a variable in it, every file it can name. `%20` in it also counts as the space Node reads it as. |
-| `import('./Lazy.vue')` in a `.vue` or `.svelte` template, `<script src="./logic.ts">` | An import. The base scan reads only the script block. |
-| `<img src="./logo.png">` in a `.vue` template; also `srcset`, `<video poster>`, `<source>`, and `href` on an SVG `<use>` or `<image>` | An import: Vue compiles the tag into one. A bound attribute (`:src="logo"`) isn't followed. |
+| `import('./Lazy.vue')` in a `.vue` or `.svelte` template, `<script src="./logic.ts">`, `<i18n src="./en.yaml">` | An import. The base scan reads only the script block. In a `.vue` template, code anywhere counts: `:is="…"`, `@click="…"`, `{{ … }}`. |
+| `<img src="./logo.png">` in a `.vue` template; also `srcset`, `<video poster>`, `<source>`, and `href` on an SVG `<use>` or `<image>` | An import: Vue compiles the tag into one. The template is read with Vue's own compiler, so a path spelled with entities (`&#46;/logo.png`) counts and a tag inside a comment doesn't. A bound attribute (`:src="logo"`) isn't followed. |
+| `<template src="./page.html">` in a `.vue` file | An import of the file, and of everything its markup loads by the two rows above, with paths starting from the `.html` file. |
 | `import(name)`: the whole path is a variable | A `computed-import` info note. No bundler follows it either. |
 
 `dataFiles` takes the rows that name one of its data files as imports of it; `globImports` takes the rest.
 
-A pattern that matches only files the map doesn't hold (`*.svg`) is an info note; one that matches nothing is an `unmatched-glob` warning. A file whose code can't be parsed (nested thousands deep) is an `unreadable-file` warning.
+A pattern that matches only files the map doesn't hold (`*.svg`) is an info note; one that matches nothing is an `unmatched-glob` warning. A file whose code can't be parsed (nested thousands deep) is an `unreadable-file` warning. So is a `.vue` file whose template the map can't read whole: written in pug, with a tag left open, or kept in a file that isn't there.
 
 Not followed, by either rule:
 

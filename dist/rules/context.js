@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { folderPartOf, listFiles, readText, sha1 } from '../adapters/files.js';
 import { fileKindOf, largeFile } from '../adapters/folders.js';
@@ -17,6 +18,14 @@ export const inScope = (id, scope) => {
 };
 /** Test files: mapped as tests, plus pytest's conftest.py. Rules never look at them. */
 export const isTestFile = (file) => file.kind === 'test' || /(^|\/)conftest\.py$/.test(file.id);
+const isEmpty = (path) => {
+    try {
+        return statSync(path).size === 0;
+    }
+    catch {
+        return false;
+    }
+};
 /** A context for one rule, counting what it adds into `report`. `cache`, `resolver` and `parsed` are shared by the rules of one scan. */
 export const ruleContext = (graph, input, report, cache, resolver = makeResolver(input.root, () => listFiles(input.root)), parsed = new Map()) => {
     const byId = new Map(graph.files.map((file) => [file.id, file]));
@@ -55,7 +64,15 @@ export const ruleContext = (graph, input, report, cache, resolver = makeResolver
         loads: (id) => {
             let loads = parsed.get(id);
             if (loads === undefined) {
-                loads = loadsOf(id, read(id));
+                // A `.vue` file can keep its template in another file: `<template src="./page.html">`.
+                loads = loadsOf(id, read(id), (spec) => {
+                    const path = resolver.toPath(id, spec);
+                    if (path === null || path.startsWith('../'))
+                        return null;
+                    const text = read(path);
+                    // `read` gives '' for a file that is missing, binary or too big. An empty one is still a template.
+                    return text !== '' || isEmpty(join(input.root, path)) ? { id: path, text } : null;
+                });
                 parsed.set(id, loads);
             }
             return loads;

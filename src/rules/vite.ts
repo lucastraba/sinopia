@@ -11,9 +11,13 @@ import type { ScopeOptions } from './tools.js';
  * Vite and esbuild bundle them:
  *  - `import.meta.glob('./icons/*.vue')`: every file the pattern names.
  *    Patterns are relative, start at the Vite root (`/src/…`), or use an
- *    alias the project declares (`@/…`).
+ *    alias the project declares (`@/…`). One that starts with `**` matches
+ *    anywhere in the project. With `{ base: '../icons' }`, relative ones
+ *    start in that folder.
  *  - an `import()` or `require()` whose path holds a variable
  *    (`` import(`./pages/${name}.vue`) ``): every file it can name.
+ *  - an `import()` or `require()` whose string is wrapped:
+ *    `import('./a' as string)`, `require(ok ? './a' : './b')`.
  *  - `new URL('./worker.ts', import.meta.url)`: the file it names.
  *  - in a `.vue` template: an `import()`, and a file a tag names (`<img src>`).
  */
@@ -47,9 +51,9 @@ export const globImports = (options: ScopeOptions = {}): Rule => {
         });
       };
 
-      // The base scan reads a `.vue` file's script, not its template.
-      for (const { spec, markup } of loads.specs) {
-        const target = markup ? ctx.resolve(file.id, spec) : null;
+      // What the base scan doesn't read: a `.vue` file's template, a string inside a cast or a choice.
+      for (const { spec, hidden, from } of loads.specs) {
+        const target = hidden ? ctx.resolve(from ?? file.id, spec) : null;
         if (target) ctx.addImport(file, target);
       }
 
@@ -64,10 +68,11 @@ export const globImports = (options: ScopeOptions = {}): Rule => {
           });
           continue;
         }
-        const path = ctx.pathOf(file.id, marked(call.parts));
+        const start = call.from ?? file.id;
+        const path = ctx.pathOf(start, marked(call.parts));
         if (path === null) continue; // a package: `import(`dayjs/locale/${lang}.js`)`
         // Every piece fixed (`import('./a' + '.ts')`): the bundlers fold it into a plain import.
-        const whole = call.parts.includes(null) ? null : ctx.resolve(file.id, call.parts.join(''));
+        const whole = call.parts.includes(null) ? null : ctx.resolve(start, call.parts.join(''));
         if (whole) ctx.addImport(file, whole);
         else link(call.index, shown(call.parts), markedToRegExp(path, true));
       }
@@ -75,11 +80,18 @@ export const globImports = (options: ScopeOptions = {}): Rule => {
       for (const call of loads.globs) {
         const include: { pattern: string; names: RegExp }[] = [];
         const exclude: RegExp[] = [];
+        // `{ base: '../icons' }`: relative patterns start in that folder, itself beside the file or from the Vite root.
+        const folder = call.base ? ctx.pathOf(file.id, call.base.startsWith('/') ? call.base : `./${call.base}`) : undefined;
+        if (call.base === null || folder === null) {
+          ctx.addGap({ kind: 'unmatched-glob', level: 'warning', file: file.id, detail: `${call.patterns.join(', ')} (line ${line(call.index)}): its base isn't a folder the map can find` });
+          continue;
+        }
+        const start = folder === undefined ? file.id : posix.join(folder, 'x');
         for (const written of call.patterns) {
           const negated = written.startsWith('!');
           const pattern = negated ? written.slice(1) : written;
-          // `**/x` matches anywhere below the file, as Vite takes it.
-          const path = pattern.startsWith('**') ? `${posix.dirname(file.id)}/${pattern}`.replace(/^\.\//, '') : ctx.pathOf(file.id, pattern);
+          // `**/x` matches anywhere in the project, as Vite takes it: from its root, not from the file.
+          const path = pattern.startsWith('**') ? ctx.pathOf(file.id, `/${pattern}`) : ctx.pathOf(pattern.startsWith('.') ? start : file.id, pattern);
           if (path === null) {
             ctx.addGap({ kind: 'unmatched-glob', level: 'warning', file: file.id, detail: `${written} (line ${line(call.index)}): not a path the project resolves` });
             continue;

@@ -302,13 +302,13 @@ export const dataFiles = (options) => {
                             ctx.addImport(file, id);
                 }
             }
-            for (const { spec: written } of loads.specs) {
+            for (const { spec: written, from } of loads.specs) {
                 const spec = written.replace(/\?.*$/, '');
                 if (!isData.test(spec))
                     continue;
                 // The map's own aliases first, then the project's (tsconfig paths, Vite aliases).
-                const target = resolve(file.id, spec);
-                const viaProject = target && added.has(target) ? null : ctx.resolve(file.id, spec);
+                const target = resolve(from ?? file.id, spec);
+                const viaProject = target && added.has(target) ? null : ctx.resolve(from ?? file.id, spec);
                 if (viaProject && added.has(viaProject))
                     ctx.addImport(file, viaProject);
                 else if (target && added.has(target))
