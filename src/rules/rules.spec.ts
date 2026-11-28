@@ -378,6 +378,26 @@ export default ({ http }) => [http({ server: 'server', clients: '', routes: /app
     expect(graph.gaps.filter((g) => g.level !== 'info')).toEqual([]);
   });
 
+  it('takes a path as Node reads it: a dollar sign as it is, %20 as the space it stands for', async () => {
+    const graph = await scan(
+      {
+        'content/$schema.yaml': 'type: object',
+        'content/item list.yaml': 'sword: 1',
+        'content/caf\u00e9.yaml': 'open: true',
+        'package.json': '{}',
+        'scripts/plain.mjs': "export const a = new URL('../content/$schema.yaml', import.meta.url);\nexport const b = new URL('../content/item list.yaml', import.meta.url);",
+        'scripts/encoded.mjs': "export const a = new URL('../content/item%20list.yaml', import.meta.url);\nexport const b = new URL('../content/caf%C3%A9.yaml', import.meta.url);",
+        // Not a file URL Node can read (an encoded slash), and not a valid escape.
+        'scripts/broken.mjs': "export const a = new URL('../content%2Fitem%20list.yaml', import.meta.url);\nexport const b = new URL('../content/item%zzlist.yaml', import.meta.url);",
+      },
+      `export const base = 'js';\nexport default ({ dataFiles }) => [dataFiles({ in: 'content', extensions: ['yaml'] })];`
+    );
+    const imports = (id: string) => graph.files.find((f) => f.id === id)?.imports.sort();
+    expect(imports('scripts/plain.mjs')).toEqual(['content/$schema.yaml', 'content/item list.yaml']);
+    expect(imports('scripts/encoded.mjs')).toEqual(['content/caf\u00e9.yaml', 'content/item list.yaml']);
+    expect(imports('scripts/broken.mjs')).toEqual([]);
+  });
+
   it('reads data imports from the code, in every form, and not from strings or comments', async () => {
     const graph = await scan(
       {

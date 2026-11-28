@@ -49,8 +49,9 @@ export declare const markedToRegExp: (path: string, deep: boolean) => RegExp;
 /**
  * The repo paths `new URL(path, import.meta.url)` can name from the file
  * `from`, best first, marked where a variable stands. Node reads the path
- * beside the file. Vite does too, then tries the project's aliases
- * (`'@content/items.yaml'`) and its root (`'/content/items.yaml'`).
+ * beside the file, with `%20` as a space. Vite takes the path as written,
+ * beside the file, then through the project's aliases
+ * (`'@content/items.yaml'`) and from its root (`'/content/items.yaml'`).
  */
 export declare const urlPaths: (from: string, parts: PathParts, pathOf: (from: string, spec: string) => string | null) => string[];
 /**

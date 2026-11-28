@@ -60,10 +60,26 @@ export const markedToRegExp = (path: string, deep: boolean): RegExp => {
 };
 
 /**
+ * A URL path as Node reads it from disk: `item%20list.yaml` is the file
+ * `item list.yaml`. Null when nothing changes, or when Node refuses the path
+ * (an encoded slash, a broken escape).
+ */
+const decoded = (path: string): string | null => {
+  if (!path.includes('%') || /%2f|%5c/i.test(path)) return null;
+  try {
+    const plain = decodeURIComponent(path);
+    return plain === path ? null : plain;
+  } catch {
+    return null;
+  }
+};
+
+/**
  * The repo paths `new URL(path, import.meta.url)` can name from the file
  * `from`, best first, marked where a variable stands. Node reads the path
- * beside the file. Vite does too, then tries the project's aliases
- * (`'@content/items.yaml'`) and its root (`'/content/items.yaml'`).
+ * beside the file, with `%20` as a space. Vite takes the path as written,
+ * beside the file, then through the project's aliases
+ * (`'@content/items.yaml'`) and from its root (`'/content/items.yaml'`).
  */
 export const urlPaths = (from: string, parts: PathParts, pathOf: (from: string, spec: string) => string | null): string[] => {
   const spec = marked(parts);
@@ -74,6 +90,10 @@ export const urlPaths = (from: string, parts: PathParts, pathOf: (from: string, 
   if (!spec.startsWith('.')) {
     const through = pathOf(from, spec);
     if (through !== null && !out.includes(through)) out.push(through);
+  }
+  for (const path of [...out]) {
+    const plain = decoded(path);
+    if (plain !== null && !out.includes(plain)) out.push(plain);
   }
   return out;
 };

@@ -173,7 +173,7 @@ Both read each file's syntax tree, not its text. An import written inside a stri
 | `import.meta.glob('./icons/*.vue')`; a list; `!` on a pattern to leave it out | A `glob` link to every file on the map the pattern names. Patterns are relative, from the Vite root (`/src/…`) or through an alias (`@/…`). |
 | `` import(`./pages/${name}.vue`) ``, `import('./pages/' + name + '.vue')`, the same with `require` | A `glob` link to every file `./pages/*.vue` names. The bundlers differ, and the map takes the wider reading: esbuild bundles both spellings and, for a variable right after a slash, the folders below too; Vite bundles the template spelling and stops at the folder. |
 | `import('./a' + '.ts')` | An import of `./a.ts`: the bundlers join the pieces. |
-| `new URL('./worker.ts', import.meta.url)` | An import of the file. The path is looked up beside the file, through an alias, and from the Vite root. With a variable in it, every file it can name. |
+| `new URL('./worker.ts', import.meta.url)` | An import of the file. The path is looked up beside the file, through an alias, and from the Vite root. With a variable in it, every file it can name. `%20` in it also counts as the space Node reads it as. |
 | `import('./Lazy.vue')` in a `.vue` or `.svelte` template, `<script src="./logic.ts">` | An import. The base scan reads only the script block. |
 | `<img src="./logo.png">` in a `.vue` template; also `srcset`, `<video poster>`, `<source>`, and `href` on an SVG `<use>` or `<image>` | An import: Vue compiles the tag into one. A bound attribute (`:src="logo"`) isn't followed. |
 | `import(name)`: the whole path is a variable | A `computed-import` info note. No bundler follows it either. |

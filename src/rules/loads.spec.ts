@@ -159,6 +159,10 @@ describe('paths with a variable in them', () => {
     expect(paths(['/content/items.yaml'])).toEqual(['content/items.yaml']);
     expect(paths(['items.yaml'])).toEqual(['src/ui/items.yaml']);
     expect(paths(['@content/', null, '.yaml'])).toEqual(['content/*.yaml']);
+    // Node decodes the path; Vite takes it as written. Both are offered.
+    expect(paths(['../../content/item%20list.yaml'])).toEqual(['content/item%20list.yaml', 'content/item list.yaml']);
+    expect(paths(['../../content%2Fitems.yaml'])).toEqual(['content%2Fitems.yaml']);
+    expect(paths(['../../content/100%.yaml'])).toEqual(['content/100%.yaml']);
     // Out of the repo, or a bare path with a variable: nothing a bundler takes.
     expect(paths(['../../../items.yaml'])).toEqual([]);
     expect(paths(['data/', null, '.yaml'])).toEqual([]);
