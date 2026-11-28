@@ -46,8 +46,9 @@ const walk = (root: string, prefix = ''): string[] =>
  */
 export const listFiles = (root: string): string[] => {
   const files = existsSync(join(root, '.git'))
-    ? git(root, ['ls-files', '-co', '--exclude-standard'])
-        .split('\n')
+    ? // `-z`: every path as it is on disk, also one with a quote or a tab in it.
+      git(root, ['ls-files', '-co', '--exclude-standard', '-z'])
+        .split('\0')
         .filter((path) => path && existsSync(join(root, path)))
     : walk(root);
   return files

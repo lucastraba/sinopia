@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { UsageError } from './args.js';
-export const git = (root, args) => execFileSync('git', args, {
+// `core.quotePath=false`: git prints a path outside ASCII as it is (`café.yaml`), not as `"caf\303\251.yaml"`.
+export const git = (root, args) => execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,

@@ -2,6 +2,7 @@ import { posix } from 'node:path';
 import { listFiles } from '../adapters/files.js';
 import type { Route } from '../model.js';
 import { checkOptions, type CommonOptions, describeScope, makeRule, type Rule, type RuleContext, type Scope, templatesOf } from './context.js';
+import { isJsLike, marked, markedToRegExp, unreadLoads, urlPaths } from './loads.js';
 import { objectEntries, pythonModuleFile } from './parse.js';
 import { matchAll } from './template.js';
 
@@ -247,8 +248,13 @@ export interface DataFilesOptions extends CommonOptions {
 
 /**
  * Data files the code imports (YAML, JSON, CSV…) put on the map, with an
- * import from each file that loads one. The generic scan maps only code, so
- * without this a game's content or an app's fixtures don't exist on the map.
+ * import from each file that loads one: by an import in any form
+ * (`import`, `export … from`, `import()`, `require()`), or by
+ * `new URL('./items.yaml', import.meta.url)` (with a variable in the path,
+ * every file it can name). The generic scan maps only code, so without this
+ * a game's content or an app's fixtures don't exist on the map. Files loaded
+ * by a pattern (`import.meta.glob`, an `import()` with a variable) are
+ * `globImports`' part: list it after this rule.
  */
 export const dataFiles = (options: DataFilesOptions): Rule => {
   checkOptions('dataFiles', options, ['in', 'extensions', 'aliases']);
@@ -270,18 +276,37 @@ export const dataFiles = (options: DataFilesOptions): Rule => {
       const hit = aliases.find(([alias]) => spec === alias || spec.startsWith(`${alias}/`));
       return hit ? posix.join(hit[1], spec.slice(hit[0].length + 1)) : null;
     };
-    const specifiers = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;
     for (const file of ctx.files()) {
-      if (added.has(file.id) || !/\.(m|c)?[jt]sx?$|\.vue$|\.svelte$/.test(file.id)) continue;
-      for (const m of ctx.code(file.id).matchAll(specifiers)) {
-        const spec = (m[1] as string).replace(/\?.*$/, '');
+      if (added.has(file.id) || !isJsLike(file.id)) continue;
+      const loads = ctx.loads(file.id);
+      if (loads.failed) ctx.addGap(unreadLoads(file.id, loads.failed));
+      // A file named beside the code instead of imported: `new URL('../content/items.yaml', import.meta.url)`.
+      // Vite bundles the file for it, and Node scripts read it from disk that way.
+      // No warning when it names no data file here: URLs point at folders and files of every kind.
+      for (const url of loads.urls) {
+        if (url.parts[0] === null) continue;
+        const spec = marked(url.parts);
+        // The map's own aliases, with the paths the project itself resolves.
+        const own = spec.startsWith('.') ? null : resolve(file.id, spec);
+        for (const path of [...urlPaths(file.id, url.parts, ctx.pathOf), ...(own === null ? [] : [own])]) {
+          if (!url.parts.includes(null)) {
+            if (added.has(path)) ctx.addImport(file, path);
+            continue;
+          }
+          // With a variable in it (`new URL(\`../content/${name}.yaml\`, import.meta.url)`), every file the path can name.
+          const names = markedToRegExp(path, false);
+          for (const id of added) if (names.test(id)) ctx.addImport(file, id);
+        }
+      }
+      for (const { spec: written, from } of loads.specs) {
+        const spec = written.replace(/\?.*$/, '');
         if (!isData.test(spec)) continue;
         // The map's own aliases first, then the project's (tsconfig paths, Vite aliases).
-        const target = resolve(file.id, spec);
-        const viaProject = target && added.has(target) ? null : ctx.resolve(file.id, spec);
+        const target = resolve(from ?? file.id, spec);
+        const viaProject = target && added.has(target) ? null : ctx.resolve(from ?? file.id, spec);
         if (viaProject && added.has(viaProject)) ctx.addImport(file, viaProject);
         else if (target && added.has(target)) ctx.addImport(file, target);
-        else if (target) ctx.addGap({ kind: 'unresolved-data-import', level: 'warning', file: file.id, detail: `${m[1]}: no such file in ${describeScope(options.in)}` });
+        else if (target) ctx.addGap({ kind: 'unresolved-data-import', level: 'warning', file: file.id, detail: `${written}: no such file in ${describeScope(options.in)}` });
       }
     }
   });

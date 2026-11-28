@@ -41,9 +41,10 @@ const walk = (root, prefix = '') => readdirSync(join(root, prefix), { withFileTy
  */
 export const listFiles = (root) => {
     const files = existsSync(join(root, '.git'))
-        ? git(root, ['ls-files', '-co', '--exclude-standard'])
-            .split('\n')
-            .filter((path) => path && existsSync(join(root, path)))
+        ? // `-z`: every path as it is on disk, also one with a quote or a tab in it.
+            git(root, ['ls-files', '-co', '--exclude-standard', '-z'])
+                .split('\0')
+                .filter((path) => path && existsSync(join(root, path)))
         : walk(root);
     return files
         .filter((path) => !path.split('/').some((segment) => SKIPPED_DIRS.has(segment)))
