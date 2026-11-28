@@ -51,6 +51,34 @@ export interface ReadOptions {
 
 export const CODE_FILE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|vue|svelte)$/;
 
+/**
+ * File types dependency-cruiser reads only when their compiler is installed
+ * beside it, and the package that brings it. Without it, it skips such files
+ * without a word. `@vue/compiler-sfc` is a dependency of sinopia for that
+ * reason; `svelte` is not.
+ */
+const COMPILERS: Record<string, string> = { '.vue': '@vue/compiler-sfc', '.svelte': 'svelte' };
+
+export interface UnreadFiles {
+  extension: string;
+  count: number;
+  /** The package whose absence left them unread. */
+  compiler: string;
+}
+
+/** The file types among `paths` whose imports go unread: files of that type exist and nothing can read them. */
+export const unreadFiles = (paths: string[], reads: (extension: string) => boolean): UnreadFiles[] =>
+  Object.entries(COMPILERS)
+    .map(([extension, compiler]) => ({ extension, compiler, count: paths.filter((path) => path.endsWith(extension)).length }))
+    .filter(({ extension, count }) => count > 0 && !reads(extension));
+
+/** Whether sinopia's own dependency-cruiser can read files with a given extension (`.vue`). */
+export const ownCruiseReads = async (): Promise<(extension: string) => boolean> => {
+  const { allExtensions } = await import('dependency-cruiser');
+  const readable = new Set(allExtensions.filter((entry) => entry.available).map((entry) => entry.extension));
+  return (extension) => readable.has(extension);
+};
+
 const defaults: ReadOptions = {
   srcDir: '',
   codeFile: CODE_FILE,

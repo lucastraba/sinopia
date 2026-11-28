@@ -63,4 +63,5 @@ Use the map to find where to look, then confirm in the code before stating detai
 
 - `check` exits 1 on errors: a file in two parts, a link to a file the scan didn't find, an unresolved route. With a project adapter, the error usually comes from it; use the `sinopia-adapter` skill to repair it.
 - "implements adapter interface vN; this sinopia needs vM": the project's adapter is older than the installed sinopia. The `sinopia-adapter` skill upgrades it.
+- A `files-unread` warning: the repo has `.vue` or `.svelte` files and the compiler that reads them isn't installed beside sinopia, so their imports are missing and a claim may hold only because of that. The warning names the package. Reinstall sinopia (the Vue compiler ships with it); for Svelte, install `svelte` next to it.
 - `describe` fails with a `claude -p` error: check that `claude -p "say ok"` works in the same environment, and that the login hasn't run out.

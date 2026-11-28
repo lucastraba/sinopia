@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ADAPTER_INTERFACE_VERSION } from '../adapter.js';
-import { CODE_FILE, cruiseWithoutConfig } from '../cruise.js';
+import { CODE_FILE, cruiseWithoutConfig, ownCruiseReads, unreadFiles } from '../cruise.js';
 import { personalRules } from '../describe/prompt.js';
 import { ensureDir } from '../repo.js';
 import { folderPartOf, folderPartsOf, listFiles, looksGenerated, packageDirsOf, readmeOf, readText, sha1, textFacts } from './files.js';
@@ -125,6 +125,15 @@ export const folderAdapter = (repo, { mode, name = basename(repo) }) => {
             }
             catch (error) {
                 gaps.push({ kind: 'imports-failed', level: 'warning', file: null, detail: `dependency-cruiser failed, so the map has no links: ${String(error).slice(0, 300)}` });
+            }
+            // dependency-cruiser skips a file type whose compiler is missing and reports nothing, so say it here.
+            for (const { extension, count, compiler } of imports ? unreadFiles(paths, await ownCruiseReads()) : []) {
+                gaps.push({
+                    kind: 'files-unread',
+                    level: 'warning',
+                    file: null,
+                    detail: `${count} ${extension} file${count === 1 ? '' : 's'} not read, so their imports are missing from the map and a claim may hold only because of that: ${compiler} isn't installed beside sinopia`,
+                });
             }
         }
         const parts = new Map();

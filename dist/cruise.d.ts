@@ -44,6 +44,16 @@ export interface ReadOptions {
     isLocal: (specifier: string) => boolean;
 }
 export declare const CODE_FILE: RegExp;
+export interface UnreadFiles {
+    extension: string;
+    count: number;
+    /** The package whose absence left them unread. */
+    compiler: string;
+}
+/** The file types among `paths` whose imports go unread: files of that type exist and nothing can read them. */
+export declare const unreadFiles: (paths: string[], reads: (extension: string) => boolean) => UnreadFiles[];
+/** Whether sinopia's own dependency-cruiser can read files with a given extension (`.vue`). */
+export declare const ownCruiseReads: () => Promise<(extension: string) => boolean>;
 /** A cycle listed from its smallest file id, so the same loop always reads the same. */
 export declare const normalizeCycle: (cycle: string[]) => string[];
 export declare const readCruise: (output: CruiseOutput, options?: Partial<ReadOptions>) => ImportScan;

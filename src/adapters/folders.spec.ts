@@ -113,6 +113,27 @@ describe('folderAdapter', () => {
     expect(graph.gaps.filter((gap) => gap.level === 'error')).toEqual([]);
   });
 
+  it('reads the imports of a Vue file, and says when a file type goes unread', async () => {
+    const repo = makeRepo({
+      'package.json': '{"name":"demo","type":"module"}',
+      'src/App.vue': "<script setup lang=\"ts\">\nimport { log } from './log';\nlog('hi');\n</script>\n<template><p>hi</p></template>\n",
+      'src/log.ts': 'export const log = (message: string) => console.log(message);\n',
+      'src/Widget.svelte': "<script>\n  import { log } from './log';\n</script>\n",
+    });
+    repos.push(repo);
+    const graph = await folderAdapter(repo, { mode: 'js' }).scan({
+      repo,
+      root: repo,
+      artifacts: join(repo, '.map'),
+      source: { label: 'test', sha: null },
+    });
+    expect(graph.files.find((file) => file.id === 'src/App.vue')?.imports).toEqual(['src/log.ts']);
+    // No Svelte compiler is installed here, so its one file is skipped: a warning, not silence.
+    expect(graph.gaps.filter((gap) => gap.kind === 'files-unread')).toEqual([
+      expect.objectContaining({ level: 'warning', detail: expect.stringMatching(/^1 \.svelte file not read.*svelte isn't installed beside sinopia$/) }),
+    ]);
+  });
+
   it('lists the files of a repo it has no links for', async () => {
     const repo = makeRepo({
       'init.lua': "require('plugins')\n",
