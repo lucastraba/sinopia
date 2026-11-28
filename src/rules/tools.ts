@@ -247,8 +247,9 @@ export interface DataFilesOptions extends CommonOptions {
 
 /**
  * Data files the code imports (YAML, JSON, CSV…) put on the map, with an
- * import from each file that loads one. The generic scan maps only code, so
- * without this a game's content or an app's fixtures don't exist on the map.
+ * import from each file that loads one, by an import or by
+ * `new URL('./items.yaml', import.meta.url)`. The generic scan maps only code,
+ * so without this a game's content or an app's fixtures don't exist on the map.
  */
 export const dataFiles = (options: DataFilesOptions): Rule => {
   checkOptions('dataFiles', options, ['in', 'extensions', 'aliases']);
@@ -271,8 +272,16 @@ export const dataFiles = (options: DataFilesOptions): Rule => {
       return hit ? posix.join(hit[1], spec.slice(hit[0].length + 1)) : null;
     };
     const specifiers = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)['"]([^'"\n]+)['"]/g;
+    // A file named beside the code instead of imported: `new URL('../content/items.yaml', import.meta.url)`.
+    // Vite bundles the file for it, and Node scripts read it from disk that way.
+    const urls = /\bnew\s+URL\s*\(\s*['"`](\.[^'"`\n$]+)['"`]\s*,\s*import\.meta\.url\b/g;
     for (const file of ctx.files()) {
       if (added.has(file.id) || !/\.(m|c)?[jt]sx?$|\.vue$|\.svelte$/.test(file.id)) continue;
+      for (const m of ctx.code(file.id).matchAll(urls)) {
+        // No warning when it names no data file here: URLs point at folders and files of every kind.
+        const target = posix.normalize(posix.join(posix.dirname(file.id), (m[1] as string).replace(/[?#].*$/, '')));
+        if (added.has(target)) ctx.addImport(file, target);
+      }
       for (const m of ctx.code(file.id).matchAll(specifiers)) {
         const spec = (m[1] as string).replace(/\?.*$/, '');
         if (!isData.test(spec)) continue;

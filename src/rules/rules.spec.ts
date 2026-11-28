@@ -321,6 +321,22 @@ export default ({ http }) => [http({ server: 'server', clients: '', routes: /app
     expect(graph.meta.rules?.[0]).toEqual(expect.objectContaining({ files: 2 }));
   });
 
+  it('counts a data file named beside the code with new URL(…, import.meta.url)', async () => {
+    const graph = await scan(
+      {
+        'content/items.yaml': 'sword: 1',
+        'content/shop.yaml': 'open: true',
+        'package.json': '{}',
+        'scripts/audit.mjs': "import { readFileSync } from 'node:fs';\nconst items = readFileSync(new URL('../content/items.yaml', import.meta.url), 'utf8');\nconst out = new URL('../dist/', import.meta.url);\nconst other = new URL('../fixtures/save.yaml', import.meta.url);",
+        'src/shop.ts': "export const shop = fetch(new URL(`../content/shop.yaml?raw`, import.meta.url));\nexport const site = new URL('./items.yaml', 'https://example.com');",
+      },
+      `export const base = 'js';\nexport default ({ dataFiles }) => [dataFiles({ in: 'content', extensions: ['yaml'] })];`
+    );
+    expect(graph.files.find((f) => f.id === 'scripts/audit.mjs')?.imports).toEqual(['content/items.yaml']);
+    expect(graph.files.find((f) => f.id === 'src/shop.ts')?.imports).toEqual(['content/shop.yaml']);
+    expect(graph.gaps.filter((g) => g.kind === 'unresolved-data-import')).toEqual([]);
+  });
+
   it('links runners to the files they name by path, not in comments', async () => {
     const graph = await scan(
       {

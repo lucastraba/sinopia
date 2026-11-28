@@ -38,8 +38,9 @@ export interface DataFilesOptions extends CommonOptions {
 }
 /**
  * Data files the code imports (YAML, JSON, CSV…) put on the map, with an
- * import from each file that loads one. The generic scan maps only code, so
- * without this a game's content or an app's fixtures don't exist on the map.
+ * import from each file that loads one, by an import or by
+ * `new URL('./items.yaml', import.meta.url)`. The generic scan maps only code,
+ * so without this a game's content or an app's fixtures don't exist on the map.
  */
 export declare const dataFiles: (options: DataFilesOptions) => Rule;
 export interface RunsOptions extends CommonOptions {

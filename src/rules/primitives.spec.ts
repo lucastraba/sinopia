@@ -7,6 +7,7 @@ import type { Graph } from '../model.js';
 import { validateGraph } from '../validate.js';
 import { codegenName, graphqlDefinitions } from './graphql.js';
 import { LOCAL_MAP } from './index.js';
+import { computedImports, globCalls } from './vite.js';
 import { templateTags } from './vue.js';
 
 // The primitives for a Vue + Vite + GraphQL stack, on a small todo app written for these tests.
@@ -325,6 +326,50 @@ describe('globImports', () => {
       'info src/AppIcon.vue: @/icons/raw/*.svg: 1 files, none of them on the map (not code)',
       'warning src/AppIcon.vue: ./nothing/*.vue (line 4): matches no file',
     ]);
+  });
+
+  it('reads a list whose pattern holds a square bracket, and a list with other things in it', async () => {
+    expect(globCalls("import.meta.glob(['./icons/Icon[CT]*.vue', '!**/legacy/**'], { eager: true })")[0]?.patterns).toEqual(['./icons/Icon[CT]*.vue', '!**/legacy/**']);
+    expect(globCalls("import.meta.glob<Mod>([...more[0], \"./a/*.ts\", `./b/*.ts`])")[0]?.patterns).toEqual(['./a/*.ts', './b/*.ts']);
+    expect(globCalls("import.meta.glob('./icons/[a-c]*.vue')")[0]?.patterns).toEqual(['./icons/[a-c]*.vue']);
+    const graph = await scan(
+      {
+        'src/icons/IconCheck.vue': '<template><svg /></template>',
+        'src/icons/IconTrash.vue': '<template><svg /></template>',
+        'src/icons/IconUndo.vue': '<template><svg /></template>',
+        'src/icons.ts': "export const icons = import.meta.glob(['./icons/Icon[CT]*.vue'], { eager: true });",
+      },
+      "export default ({ globImports }) => [globImports({ in: 'src' })];"
+    );
+    expect(linksOf(graph, 'glob')).toEqual(['src/icons.ts -> src/icons/IconCheck.vue ./icons/Icon[CT]*.vue', 'src/icons.ts -> src/icons/IconTrash.vue ./icons/Icon[CT]*.vue']);
+  });
+
+  it('follows an import() whose path holds a variable, the way Vite bundles it', async () => {
+    expect(computedImports("const a = import(`./pages/${name}.vue`); const b = import('./pages/' + name + '.vue'); const c = import('./pages/Home.vue');")).toEqual([
+      { index: 10, written: '`./pages/${name}.vue`', pattern: './pages/*.vue' },
+      { index: 51, written: "'./pages/' + name + '.vue'", pattern: './pages/*.vue' },
+    ]);
+    expect(computedImports("import(`@/locales/${a.b({ c: '}' })}/${d}${e}.json?raw`)")[0]?.pattern).toBe('@/locales/*/*.json');
+    expect(computedImports("load.import(`./a/${b}.ts`); typeof import('./a/b.ts')")).toEqual([]);
+    const graph = await scan(
+      {
+        'tsconfig.json': TSCONFIG,
+        'src/pages/Home.vue': '<template><main /></template>',
+        'src/pages/Settings.vue': '<template><main /></template>',
+        'src/locales/de.ts': 'export default {};',
+        'src/router.ts': 'export const page = (name: string) => import(`./pages/${name}.vue`);',
+        'src/i18n.ts':
+          "export const load = (lang: string) => import('@/locales/' + lang + '.ts');\nexport const plugin = (url: string) => import(url);\nexport const day = (l: string) => import(`dayjs/locale/${l}.js`);",
+      },
+      "export default ({ globImports }) => [globImports({ in: 'src' })];"
+    );
+    expect(linksOf(graph, 'glob')).toEqual([
+      'src/i18n.ts -> src/locales/de.ts @/locales/*.ts',
+      'src/router.ts -> src/pages/Home.vue ./pages/*.vue',
+      'src/router.ts -> src/pages/Settings.vue ./pages/*.vue',
+    ]);
+    expect(gapsOf(graph, 'computed-import')).toEqual(["info src/i18n.ts: import(url) (line 2): the whole path is computed, so the map can't follow it"]);
+    expect(gapsOf(graph, 'unmatched-glob')).toEqual([]);
   });
 });
 
