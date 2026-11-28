@@ -339,6 +339,62 @@ export default ({ http }) => [http({ server: 'server', clients: '', routes: /app
     expect(graph.gaps.filter((g) => g.kind === 'unresolved-data-import')).toEqual([]);
   });
 
+  it('finds the file new URL names through an alias, from the root, beside the code and behind an escape', async () => {
+    const graph = await scan(
+      {
+        'content/items.yaml': 'sword: 1',
+        'content/shop.yaml': 'open: true',
+        'content/reader.ts': "export const beside = new URL('items.yaml', import.meta.url);",
+        'package.json': '{}',
+        'tsconfig.json': '{ "compilerOptions": { "paths": { "@data/*": ["./content/*"] } } }',
+        'src/alias.ts': "export const project = new URL('@data/items.yaml', import.meta.url);\nexport const own = new URL('@content/shop.yaml', import.meta.url);",
+        'src/root.ts': "export const root = new URL('/content/shop.yaml', import.meta.url);\nexport const any = (name: string) => new URL(`@data/${name}.yaml`, import.meta.url);",
+        'src/escaped.ts': "export const escaped = new URL(\n  '../content/\\x69tems.yaml',\n  import.meta.url\n);",
+      },
+      `export const base = 'js';\nexport default ({ dataFiles }) => [dataFiles({ in: 'content', extensions: ['yaml'], aliases: { '@content': 'content' } })];`
+    );
+    const imports = (id: string) => graph.files.find((f) => f.id === id)?.imports.sort();
+    expect(imports('content/reader.ts')).toEqual(['content/items.yaml']);
+    expect(imports('src/alias.ts')).toEqual(['content/items.yaml', 'content/shop.yaml']);
+    expect(imports('src/root.ts')).toEqual(['content/items.yaml', 'content/shop.yaml']);
+    expect(imports('src/escaped.ts')).toEqual(['content/items.yaml']);
+  });
+
+  it('counts a data file a Vue template names in a tag, which Vue compiles into an import', async () => {
+    const graph = await scan(
+      {
+        'content/items.yaml': 'sword: 1',
+        'content/shop.yaml': 'open: true',
+        'content/extra.yaml': 'more: true',
+        'package.json': '{}',
+        'src/Art.vue':
+          '<script setup lang="ts">\nconst open = true;\n</script>\n<template>\n  <img src="../content/items.yaml" alt="">\n  <img src="/content/shop.yaml" alt="">\n  <video poster="@content/extra.yaml"></video>\n</template>',
+        'src/Bound.vue': '<script setup lang="ts">\nconst where = \'../content/items.yaml\';\n</script>\n<template>\n  <img :src="where" alt="">\n  <!-- <img src="../content/shop.yaml"> -->\n</template>',
+      },
+      `export const base = 'js';\nexport default ({ dataFiles }) => [dataFiles({ in: 'content', extensions: ['yaml'], aliases: { '@content': 'content' } })];`
+    );
+    expect(graph.files.find((f) => f.id === 'src/Art.vue')?.imports.sort()).toEqual(['content/extra.yaml', 'content/items.yaml', 'content/shop.yaml']);
+    expect(graph.files.find((f) => f.id === 'src/Bound.vue')?.imports).toEqual([]);
+    expect(graph.gaps.filter((g) => g.level !== 'info')).toEqual([]);
+  });
+
+  it('reads data imports from the code, in every form, and not from strings or comments', async () => {
+    const graph = await scan(
+      {
+        'content/items.yaml': 'sword: 1',
+        'content/shop.yaml': 'open: true',
+        'package.json': '{}',
+        'src/forms.ts': "export const lazy = () => import(`../content/items.yaml`);\nexport * from '../content/shop.yaml';",
+        'src/text.ts':
+          "export const said = \"import items from '../content/items.yaml'\";\nexport const named = 'new URL(\"../content/items.yaml\", import.meta.url)';\n// import shop from '../content/shop.yaml'\n/* require('../content/gone.yaml') */",
+      },
+      `export const base = 'js';\nexport default ({ dataFiles }) => [dataFiles({ in: 'content', extensions: ['yaml'] })];`
+    );
+    expect(graph.files.find((f) => f.id === 'src/forms.ts')?.imports.sort()).toEqual(['content/items.yaml', 'content/shop.yaml']);
+    expect(graph.files.find((f) => f.id === 'src/text.ts')?.imports).toEqual([]);
+    expect(graph.gaps.filter((g) => g.kind === 'unresolved-data-import')).toEqual([]);
+  });
+
   it('links runners to the files they name by path, not in comments', async () => {
     const graph = await scan(
       {

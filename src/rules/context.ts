@@ -5,6 +5,7 @@ import { fileKindOf, largeFile } from '../adapters/folders.js';
 import { addLink } from '../links.js';
 import type { ComponentUse, FileLink, FileNode, Gap, Graph, RuleReport } from '../model.js';
 import { globScope, isGlob } from './glob.js';
+import { type Loads, loadsOf } from './loads.js';
 import { stripComments } from './parse.js';
 import { makeResolver, type Resolver } from './resolve.js';
 import { compileTemplate, type CompiledTemplate } from './template.js';
@@ -38,6 +39,12 @@ export interface RuleContext {
   read(id: string): string;
   /** The same text with comments blanked out (JS/TS, Vue, Python), offsets kept. */
   code(id: string): string;
+  /**
+   * What a JS/TS/Vue file loads, read from its syntax tree and not by a search
+   * of its text: specifiers, `import()` with a variable, `import.meta.glob`,
+   * `new URL(…, import.meta.url)`.
+   */
+  loads(id: string): Loads;
   /** Mapped files under the scope, tests left out. */
   files(scope?: Scope): FileNode[];
   inScope(id: string, scope?: Scope): boolean;
@@ -78,13 +85,14 @@ export const inScope = (id: string, scope: Scope | undefined): boolean => {
 /** Test files: mapped as tests, plus pytest's conftest.py. Rules never look at them. */
 export const isTestFile = (file: FileNode): boolean => file.kind === 'test' || /(^|\/)conftest\.py$/.test(file.id);
 
-/** A context for one rule, counting what it adds into `report`. `cache` and `resolver` are shared by the rules of one scan. */
+/** A context for one rule, counting what it adds into `report`. `cache`, `resolver` and `parsed` are shared by the rules of one scan. */
 export const ruleContext = (
   graph: Graph,
   input: ScanInput,
   report: RuleReport,
   cache: Map<string, string>,
-  resolver: Resolver = makeResolver(input.root, () => listFiles(input.root))
+  resolver: Resolver = makeResolver(input.root, () => listFiles(input.root)),
+  parsed: Map<string, Loads> = new Map()
 ): RuleContext => {
   const byId = new Map(graph.files.map((file) => [file.id, file]));
   const ids = new Set(byId.keys());
@@ -117,6 +125,14 @@ export const ruleContext = (
         stripped.set(id, text);
       }
       return text;
+    },
+    loads: (id) => {
+      let loads = parsed.get(id);
+      if (loads === undefined) {
+        loads = loadsOf(id, read(id));
+        parsed.set(id, loads);
+      }
+      return loads;
     },
     files: (scope) => graph.files.filter((file) => !isTestFile(file) && inScope(file.id, scope)),
     inScope,

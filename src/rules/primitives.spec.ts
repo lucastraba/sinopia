@@ -7,7 +7,6 @@ import type { Graph } from '../model.js';
 import { validateGraph } from '../validate.js';
 import { codegenName, graphqlDefinitions } from './graphql.js';
 import { LOCAL_MAP } from './index.js';
-import { computedImports, globCalls } from './vite.js';
 import { templateTags } from './vue.js';
 
 // The primitives for a Vue + Vite + GraphQL stack, on a small todo app written for these tests.
@@ -328,10 +327,7 @@ describe('globImports', () => {
     ]);
   });
 
-  it('reads a list whose pattern holds a square bracket, and a list with other things in it', async () => {
-    expect(globCalls("import.meta.glob(['./icons/Icon[CT]*.vue', '!**/legacy/**'], { eager: true })")[0]?.patterns).toEqual(['./icons/Icon[CT]*.vue', '!**/legacy/**']);
-    expect(globCalls("import.meta.glob<Mod>([...more[0], \"./a/*.ts\", `./b/*.ts`])")[0]?.patterns).toEqual(['./a/*.ts', './b/*.ts']);
-    expect(globCalls("import.meta.glob('./icons/[a-c]*.vue')")[0]?.patterns).toEqual(['./icons/[a-c]*.vue']);
+  it('reads a list whose pattern holds a square bracket', async () => {
     const graph = await scan(
       {
         'src/icons/IconCheck.vue': '<template><svg /></template>',
@@ -345,12 +341,6 @@ describe('globImports', () => {
   });
 
   it('follows an import() whose path holds a variable, the way Vite bundles it', async () => {
-    expect(computedImports("const a = import(`./pages/${name}.vue`); const b = import('./pages/' + name + '.vue'); const c = import('./pages/Home.vue');")).toEqual([
-      { index: 10, written: '`./pages/${name}.vue`', pattern: './pages/*.vue' },
-      { index: 51, written: "'./pages/' + name + '.vue'", pattern: './pages/*.vue' },
-    ]);
-    expect(computedImports("import(`@/locales/${a.b({ c: '}' })}/${d}${e}.json?raw`)")[0]?.pattern).toBe('@/locales/*/*.json');
-    expect(computedImports("load.import(`./a/${b}.ts`); typeof import('./a/b.ts')")).toEqual([]);
     const graph = await scan(
       {
         'tsconfig.json': TSCONFIG,
@@ -370,6 +360,64 @@ describe('globImports', () => {
     ]);
     expect(gapsOf(graph, 'computed-import')).toEqual(["info src/i18n.ts: import(url) (line 2): the whole path is computed, so the map can't follow it"]);
     expect(gapsOf(graph, 'unmatched-glob')).toEqual([]);
+  });
+
+  it('follows the variable into the folders below, a require(), a path split over lines, and not a string', async () => {
+    const graph = await scan(
+      {
+        'src/tools/art.mjs': 'export {};',
+        'src/tools/deep/pack.mjs': 'export {};',
+        'src/ui/panel.ts': 'export {};',
+        'src/main.ts':
+          'export const tool = (name: string) => require(`./tools/${name}.mjs`);\n' +
+          "export const panel = () => import('./ui/' + 'panel.ts');\n" +
+          'export const page = (name: string) => import(`./ui/${\n  name\n}.ts`);\n' +
+          'export const text = "import(`./nowhere/${name}.ts`)";',
+      },
+      "export default ({ globImports }) => [globImports({ in: 'src' })];"
+    );
+    // esbuild bundles a variable right after a slash as `**/*`; Vite stops at the folder. The map takes the wider one.
+    expect(linksOf(graph, 'glob')).toEqual([
+      'src/main.ts -> src/tools/art.mjs ./tools/*.mjs',
+      'src/main.ts -> src/tools/deep/pack.mjs ./tools/*.mjs',
+      'src/main.ts -> src/ui/panel.ts ./ui/*.ts',
+    ]);
+    // Fixed pieces joined with `+` are one file: an import, as the bundlers fold it.
+    expect(graph.files.find((f) => f.id === 'src/main.ts')?.imports).toEqual(['src/ui/panel.ts']);
+    expect(gapsOf(graph, 'unmatched-glob')).toEqual([]);
+  });
+
+  it('counts a file named with new URL, an import() in a template and a script src as imports', async () => {
+    const graph = await scan(
+      {
+        'tsconfig.json': TSCONFIG,
+        'src/worker.ts': 'export {};',
+        'src/sounds/click.ts': 'export {};',
+        'src/pages/Lazy.vue': '<template><p /></template>',
+        'src/logic.ts': 'export default {};',
+        'src/App.vue':
+          "<script setup lang=\"ts\">\nconst worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });\nconst out = new URL('../dist/', import.meta.url);\n" +
+          'const sound = (name: string) => new URL(`@/sounds/${name}.ts`, import.meta.url);\n</script>\n' +
+          "<template>\n  <!-- import('./logic') -->\n  <component :is=\"() => import('./pages/Lazy.vue')\" />\n</template>",
+        'src/Split.vue': '<script src="./logic.ts"></script>\n<template><p /></template>',
+      },
+      "export default ({ globImports }) => [globImports({ in: 'src' })];"
+    );
+    expect(graph.files.find((f) => f.id === 'src/App.vue')?.imports.sort()).toEqual(['src/pages/Lazy.vue', 'src/worker.ts']);
+    expect(graph.files.find((f) => f.id === 'src/Split.vue')?.imports).toEqual(['src/logic.ts']);
+    expect(linksOf(graph, 'glob')).toEqual(['src/App.vue -> src/sounds/click.ts @/sounds/*.ts']);
+    expect(graph.gaps.filter((g) => g.level !== 'info')).toEqual([]);
+  });
+
+  it('warns when a file holds more than it reads', async () => {
+    const graph = await scan(
+      { 'src/Many.vue': `<template>${'<a :b="() => import(`./x/${y}.ts`)" />'.repeat(201)}</template>`, 'src/x/one.ts': 'export {};' },
+      "export default ({ globImports }) => [globImports({ in: 'src' })];"
+    );
+    expect(gapsOf(graph, 'unreadable-file')).toEqual([
+      "warning src/Many.vue: its code wasn't read for import(), import.meta.glob and new URL: more than 200 import() calls in its markup: the rest weren't read",
+    ]);
+    expect(linksOf(graph, 'glob')).toEqual(['src/Many.vue -> src/x/one.ts ./x/*.ts']);
   });
 });
 

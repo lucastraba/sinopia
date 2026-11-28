@@ -158,11 +158,36 @@ A `components.d.ts` entry or an `app.component` registration whose file isn't th
 | `pythonImports({ in })` | Imports between the repo's own Python modules. The generic `js` adapter lists Python files without links. |
 | `vitest()` | Vitest configs linked to their `setupFiles` and `globalSetup`, a workspace file to each project's config. |
 | `vueRoutes({ in })` | vue-router records (`RouteRecordRaw`) as the map's screens, with the component each mounts, also through aliases (`() => import('@/views/TodoList.vue')`). |
-| `globImports({ in })` | The imports Vite turns into a set of files: a `glob` link from the file to every file on the map the pattern names. That is `import.meta.glob('./icons/*.vue')`, and an `import()` whose path holds a variable: `` import(`./pages/${name}.vue`) `` and `import('./pages/' + name + '.vue')` both count as `./pages/*.vue`. Patterns may be lists, relative, from the Vite root (`/src/…`), through an alias (`@/…`), or left out with `!`. A pattern that matches only files the map doesn't hold (`*.svg`) is an info note; one that matches nothing is an `unmatched-glob` warning. An `import(name)` whose whole path is a variable can't be followed: a `computed-import` info note says where. |
-| `dataFiles({ in, extensions, aliases })` | Data files the code imports (`extensions: ['yaml', 'json']`) put on the map, which otherwise maps only code, with an import from each file that loads one: by an import, or by naming it beside the code with `new URL('./items.yaml', import.meta.url)` (with a variable in the path, every data file it can name). `aliases` maps import aliases to folders: `{ '@content': 'content' }`; the project's own aliases (tsconfig, Vite) work without it. A file read from disk or fetched by a path that is only a string (`readFile('content/items.yaml')`, `fetch('/content/' + name)`) isn't seen. |
+| `globImports({ in })` | The files code loads with no import line, as Vite and esbuild bundle them: `import.meta.glob`, an `import()` or `require()` with a variable in its path, `new URL('./worker.ts', import.meta.url)`, an `import()` or an image tag in a `.vue` template. The table below says what each counts as. |
+| `dataFiles({ in, extensions, aliases })` | Data files the code loads (`extensions: ['yaml', 'json']`) put on the map, which otherwise maps only code, with an import from each file that loads one: by an import in any form, or by `new URL('./items.yaml', import.meta.url)`. `aliases` maps import aliases to folders: `{ '@content': 'content' }`; the project's own aliases (tsconfig, Vite) work without it. List `globImports` after it, so a pattern reaches the data files too. |
 | `runs({ from })` | Files that start code by naming it (`package.json` scripts, CI workflows, build configs, Makefiles) put on the map, with a `runs` link to every repo file they name by path. Comments don't count; a path a CI file only filters on does. |
 | `externalServices({ in, names })` | Services outside the repo reached with `fetch` on a URL constant or base, or `new WebSocket(url)`: a note on the calling file. `names` labels them by a piece of the URL: `{ Twitch: 'twitch.tv' }`. |
 | `external({ name, call, in })` | One service reached through an SDK call (`call: 'ElevenLabs('`): a note on each file that makes the call. |
+
+#### What `globImports` and `dataFiles` read
+
+Both read each file's syntax tree, not its text. An import written inside a string or a comment doesn't count; one split over lines, or spelled with an escape (`'\x69tems.yaml'`), does.
+
+| Written | Counts as |
+|---|---|
+| `import.meta.glob('./icons/*.vue')`; a list; `!` on a pattern to leave it out | A `glob` link to every file on the map the pattern names. Patterns are relative, from the Vite root (`/src/…`) or through an alias (`@/…`). |
+| `` import(`./pages/${name}.vue`) ``, `import('./pages/' + name + '.vue')`, the same with `require` | A `glob` link to every file `./pages/*.vue` names. The bundlers differ, and the map takes the wider reading: esbuild bundles both spellings and, for a variable right after a slash, the folders below too; Vite bundles the template spelling and stops at the folder. |
+| `import('./a' + '.ts')` | An import of `./a.ts`: the bundlers join the pieces. |
+| `new URL('./worker.ts', import.meta.url)` | An import of the file. The path is looked up beside the file, through an alias, and from the Vite root. With a variable in it, every file it can name. |
+| `import('./Lazy.vue')` in a `.vue` or `.svelte` template, `<script src="./logic.ts">` | An import. The base scan reads only the script block. |
+| `<img src="./logo.png">` in a `.vue` template; also `srcset`, `<video poster>`, `<source>`, and `href` on an SVG `<use>` or `<image>` | An import: Vue compiles the tag into one. A bound attribute (`:src="logo"`) isn't followed. |
+| `import(name)`: the whole path is a variable | A `computed-import` info note. No bundler follows it either. |
+
+`dataFiles` takes the rows that name one of its data files as imports of it; `globImports` takes the rest.
+
+A pattern that matches only files the map doesn't hold (`*.svg`) is an info note; one that matches nothing is an `unmatched-glob` warning. A file whose code can't be parsed (nested thousands deep) is an `unreadable-file` warning.
+
+Not followed, by either rule:
+
+- A file read from disk or fetched by a path that is only a string: `readFile('content/items.yaml')`, `fetch('/content/' + name)`.
+- `new URL` with another base than `import.meta.url`, or with a path that is only a variable.
+- Stylesheets: a `.css` file, a `<style>` block, `<style src>`. Vite bundles the file a `url('./items.yaml')` in one names; the map doesn't see it.
+- HTML pages: `index.html` and what its tags name.
 
 ### `custom`: code, when nothing else fits
 
@@ -171,7 +196,7 @@ custom({
   name: 'jobs by queue name',
   why: 'Jobs are registered in a table, not by a call shape.',
   run(ctx) {
-    // ctx.files(scope), ctx.read(id), ctx.code(id) (comments blanked out),
+    // ctx.files(scope), ctx.read(id), ctx.code(id) (comments blanked out), ctx.loads(id) (imports read from the syntax tree),
     // ctx.byId, ctx.ids, ctx.addLink(file, { target, kind, label }),
     // ctx.addImport(file, target), ctx.addComponent(file, { tag, target, library, byName }),
     // ctx.addGap(gap), ctx.addRoute(route), ctx.addFile(id),

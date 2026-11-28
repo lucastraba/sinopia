@@ -1,5 +1,6 @@
 import type { ScanInput } from '../adapter.js';
 import type { ComponentUse, FileLink, FileNode, Gap, Graph, RuleReport } from '../model.js';
+import { type Loads } from './loads.js';
 import { type Resolver } from './resolve.js';
 import { type CompiledTemplate } from './template.js';
 export type Scope = string | string[];
@@ -22,6 +23,12 @@ export interface RuleContext {
     read(id: string): string;
     /** The same text with comments blanked out (JS/TS, Vue, Python), offsets kept. */
     code(id: string): string;
+    /**
+     * What a JS/TS/Vue file loads, read from its syntax tree and not by a search
+     * of its text: specifiers, `import()` with a variable, `import.meta.glob`,
+     * `new URL(…, import.meta.url)`.
+     */
+    loads(id: string): Loads;
     /** Mapped files under the scope, tests left out. */
     files(scope?: Scope): FileNode[];
     inScope(id: string, scope?: Scope): boolean;
@@ -51,8 +58,8 @@ export declare const scopeList: (scope: Scope | undefined) => string[];
 export declare const inScope: (id: string, scope: Scope | undefined) => boolean;
 /** Test files: mapped as tests, plus pytest's conftest.py. Rules never look at them. */
 export declare const isTestFile: (file: FileNode) => boolean;
-/** A context for one rule, counting what it adds into `report`. `cache` and `resolver` are shared by the rules of one scan. */
-export declare const ruleContext: (graph: Graph, input: ScanInput, report: RuleReport, cache: Map<string, string>, resolver?: Resolver) => RuleContext;
+/** A context for one rule, counting what it adds into `report`. `cache`, `resolver` and `parsed` are shared by the rules of one scan. */
+export declare const ruleContext: (graph: Graph, input: ScanInput, report: RuleReport, cache: Map<string, string>, resolver?: Resolver, parsed?: Map<string, Loads>) => RuleContext;
 export interface CommonOptions {
     /** Why the rule exists, in a sentence. Shown with what the rule found. */
     why?: string;

@@ -37,6 +37,8 @@ export const applyRules = (rules, graph, input) => {
     const cache = new Map();
     // One resolver for every rule: configs are read once, and every primitive resolves `@/x` the same way.
     const resolver = makeResolver(input.root, () => listFiles(input.root));
+    // And one reading of each file's syntax tree.
+    const parsed = new Map();
     const reports = [];
     for (const rule of rules) {
         const report = {
@@ -50,7 +52,7 @@ export const applyRules = (rules, graph, input) => {
             gaps: 0,
         };
         try {
-            rule.run(ruleContext(graph, input, report, cache, resolver));
+            rule.run(ruleContext(graph, input, report, cache, resolver, parsed));
         }
         catch (error) {
             graph.gaps.push({

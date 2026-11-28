@@ -3,6 +3,7 @@ import { folderPartOf, listFiles, readText, sha1 } from '../adapters/files.js';
 import { fileKindOf, largeFile } from '../adapters/folders.js';
 import { addLink } from '../links.js';
 import { globScope, isGlob } from './glob.js';
+import { loadsOf } from './loads.js';
 import { stripComments } from './parse.js';
 import { makeResolver } from './resolve.js';
 import { compileTemplate } from './template.js';
@@ -16,8 +17,8 @@ export const inScope = (id, scope) => {
 };
 /** Test files: mapped as tests, plus pytest's conftest.py. Rules never look at them. */
 export const isTestFile = (file) => file.kind === 'test' || /(^|\/)conftest\.py$/.test(file.id);
-/** A context for one rule, counting what it adds into `report`. `cache` and `resolver` are shared by the rules of one scan. */
-export const ruleContext = (graph, input, report, cache, resolver = makeResolver(input.root, () => listFiles(input.root))) => {
+/** A context for one rule, counting what it adds into `report`. `cache`, `resolver` and `parsed` are shared by the rules of one scan. */
+export const ruleContext = (graph, input, report, cache, resolver = makeResolver(input.root, () => listFiles(input.root)), parsed = new Map()) => {
     const byId = new Map(graph.files.map((file) => [file.id, file]));
     const ids = new Set(byId.keys());
     const read = (id) => {
@@ -50,6 +51,14 @@ export const ruleContext = (graph, input, report, cache, resolver = makeResolver
                 stripped.set(id, text);
             }
             return text;
+        },
+        loads: (id) => {
+            let loads = parsed.get(id);
+            if (loads === undefined) {
+                loads = loadsOf(id, read(id));
+                parsed.set(id, loads);
+            }
+            return loads;
         },
         files: (scope) => graph.files.filter((file) => !isTestFile(file) && inScope(file.id, scope)),
         inScope,

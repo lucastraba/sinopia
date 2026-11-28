@@ -1,7 +1,5 @@
 /** Index just past the string literal starting at `i` (template literals included, simply). */
 export declare const skipString: (text: string, i: number) => number;
-/** A template literal's text with each `${…}` turned into `*`. */
-export declare const templateToGlob: (body: string) => string;
 /** JS/TS text with comments blanked out. Strings are kept. */
 export declare const stripJsComments: (text: string) => string;
 /**
