@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@vue/compiler-sfc':
+        specifier: ^3.5.46
+        version: 3.5.46
       dependency-cruiser:
         specifier: ^18.0.0
         version: 18.8.0

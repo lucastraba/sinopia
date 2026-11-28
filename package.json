@@ -30,6 +30,7 @@
     "viewer:dev": "vite"
   },
   "dependencies": {
+    "@vue/compiler-sfc": "^3.5.46",
     "dependency-cruiser": "^18.0.0",
     "typescript": "^6.0.3"
   },

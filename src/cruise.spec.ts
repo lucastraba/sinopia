@@ -1,4 +1,5 @@
-import { normalizeCycle, readCruise } from './cruise.js';
+import { readFileSync } from 'node:fs';
+import { normalizeCycle, ownCruiseReads, readCruise, unreadFiles } from './cruise.js';
 
 const SRC = 'packages/apps/web/src';
 
@@ -63,5 +64,33 @@ describe('readCruise', () => {
 describe('normalizeCycle', () => {
   it('starts a cycle at its smallest file id', () => {
     expect(normalizeCycle(['c', 'a', 'b'])).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('unreadFiles', () => {
+  const paths = ['src/App.vue', 'src/ui/Button.vue', 'src/main.ts', 'src/Widget.svelte'];
+
+  it('names the file types nothing can read, with how many there are and the missing compiler', () => {
+    expect(unreadFiles(paths, (extension) => extension === '.ts')).toEqual([
+      { extension: '.vue', compiler: '@vue/compiler-sfc', count: 2 },
+      { extension: '.svelte', compiler: 'svelte', count: 1 },
+    ]);
+  });
+
+  it('says nothing about a type that can be read, or one the repo has no files of', () => {
+    expect(unreadFiles(paths, () => true)).toEqual([]);
+    expect(unreadFiles(['src/main.ts'], () => false)).toEqual([]);
+  });
+});
+
+describe('the Vue compiler', () => {
+  // An installed sinopia (npm install -g) has only its dependencies. As a devDependency, or as
+  // something `vue` happens to bring along, the compiler is missing there and .vue files go unread.
+  it('ships with sinopia as a dependency, and its dependency-cruiser finds it', async () => {
+    const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+    expect(Object.keys(manifest.dependencies)).toContain('@vue/compiler-sfc');
+    expect((await ownCruiseReads())('.vue')).toBe(true);
   });
 });
